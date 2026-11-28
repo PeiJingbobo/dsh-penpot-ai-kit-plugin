@@ -1,7 +1,7 @@
 {
   "repo": "https://github.com/penpot/penpot-ai-kit",
   "ref": "main",
-  "commit": "fe4f99e51c7149512d50cd75f0d55204c2458664",
-  "upstreamVersion": "0.5.1",
-  "syncedAt": "2026-11-08T13:06:34.708Z"
+  "commit": "31f6bdaf106d7afa8424b6fb6916663d732215af",
+  "upstreamVersion": "0.6.0",
+  "syncedAt": "2026-11-28T08:06:17.213Z"
 }
