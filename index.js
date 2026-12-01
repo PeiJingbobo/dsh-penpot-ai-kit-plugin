@@ -4,10 +4,10 @@
  *
  * A DeepSeek Harness bundle (`dsh.bundle`). It contributes:
  *
- * 1. A skill provider on `ctx.skills` for the vendored upstream library
- *    (14 skills) plus a local `penpot-setup` skill. When no Penpot MCP is
- *    usable, the provider exposes ONLY `penpot-setup`: the 14 design skills are
- *    not in the catalog at all.
+ * 1. A skill provider on `ctx.skills` for the vendored upstream library plus a
+ *    local `penpot-setup` skill. When no Penpot MCP is usable, the provider
+ *    exposes ONLY `penpot-setup`: the upstream design skills are not in the
+ *    catalog at all.
  *
  * 2. A durable first-step reminder that forbids Penpot design work while the
  *    gate is closed, and routes the user to the config file.

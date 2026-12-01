@@ -10,6 +10,7 @@ import {
   SETUP_SKILL_NAME,
 } from '../lib/provider.mjs'
 import { parseFrontmatter } from '../lib/frontmatter.mjs'
+import { catalogSkillDirs } from './helpers.mjs'
 
 const PATHS = providerPaths()
 const LOCAL_NAMES = new Set([SETUP_SKILL_NAME, 'penpot-polish'])
@@ -35,18 +36,19 @@ test('closed gate exposes exactly penpot-setup', async () => {
   }
 })
 
-test('open gate exposes the 14 upstream skills plus local skills', async () => {
+test('open gate exposes every vendored skill plus the local skills', async () => {
   const provider = makeProvider(true)
   try {
     const list = await provider.list()
-    assert.equal(list.length, 16)
+    const expected = catalogSkillDirs()
+    assert.deepEqual(list.map(skill => skill.name).sort(), expected)
     const names = list.map(skill => skill.name)
     assert.equal(names[0], 'penpot-anti-slop')
     assert.ok(names.includes('penpot-audit-tokens'))
     assert.ok(names.includes('penpot-router'))
     assert.ok(names.includes(SETUP_SKILL_NAME))
     assert.ok(names.includes('penpot-polish'))
-    assert.equal(list.filter(skill => skill.source === 'test').length, 16)
+    assert.equal(list.filter(skill => skill.source === 'test').length, expected.length)
   } finally {
     await provider.dispose()
   }
@@ -123,7 +125,9 @@ test('every vendored skill frontmatter is parseable and descriptions are non-emp
   assert.equal(parsed.data.name, 'penpot-router')
   assert.ok(parsed.data.description.length > 100)
   assert.ok(Array.isArray(parsed.data.requires))
-  assert.equal(parsed.data.requires.length, 6)
+  // Upstream rewrites `requires:` between releases, so assert the invariant
+  // (it declares its dependencies) rather than the current list length.
+  assert.ok(parsed.data.requires.length > 0, 'penpot-router declares requires')
 })
 
 

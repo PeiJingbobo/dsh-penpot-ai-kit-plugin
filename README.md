@@ -4,10 +4,10 @@
 [![Upstream](https://img.shields.io/badge/upstream-penpot%2Fpenpot--ai--kit-8b5cf6)](https://github.com/penpot/penpot-ai-kit)
 [![License](https://img.shields.io/badge/license-MIT%20(code)%20%2F%20CC--BY--4.0%20(content)-green)](#license)
 
-把 [penpot/penpot-ai-kit](https://github.com/penpot/penpot-ai-kit) 的 14 个设计技能做成 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的原生 skill bundle，另外补两个本地技能（`penpot-setup`、`penpot-polish`），并加了两层门禁：**MCP 门禁** 与 **工作流门禁**：
+把 [penpot/penpot-ai-kit](https://github.com/penpot/penpot-ai-kit) 的设计技能（当前 v0.7.0，15 个）做成 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的原生 skill bundle，另外补两个本地技能（`penpot-setup`、`penpot-polish`），并加了两层门禁：**MCP 门禁** 与 **工作流门禁**：
 
 > 没有可用的 Penpot MCP，就不进入 Penpot 工作流。
-> 此时技能目录里只剩 `penpot-setup`，会话首步会收到一条 durable 规则提醒：**必须拒绝设计请求，并引导用户配置**。配置好之后，14 个上游技能 + `penpot-polish` 才会出现。
+> 此时技能目录里只剩 `penpot-setup`，会话首步会收到一条 durable 规则提醒：**必须拒绝设计请求，并引导用户配置**。配置好之后，上游技能（当前 15 个）+ `penpot-polish` 才会出现。
 
 - **零运行时依赖**、无构建步骤、纯 ESM。`dsh plugin add` 不会触发 build 脚本审批。
 - **跟随上游**：`scripts/sync-upstream.mjs` 覆盖 `skills/ shared/ policies/ workflows/ prompts/ skills.json`，写 `UPSTREAM.json`；`--check` 落后即 `exit 1`。
@@ -36,9 +36,9 @@
 
 正式实现采用 **`failOnStartupError: true` + try/catch**：连接失败时子 fiber 回滚，gate 拿到真实 cause（如 `fetch failed`），宿主照常启动；比静默“0 工具”更容易诊断。
 
-### Spike (b)：14 个 SKILL.md 引用完整性 —— 0 缺失
+### Spike (b)：全部 SKILL.md 引用完整性 —— 0 缺失
 
-上游快照 `fe4f99e`（v0.5.1，14 个 skills，103 条 `requires`）：
+上游快照 `0f0e2b8`（v0.7.0，15 个 skills，108 条 `requires`）：
 
 | 扫描对象 | 数量 | 缺失 |
 |---|---|---|
@@ -141,7 +141,7 @@ chmod 600 ~/.dsh/penpot-ai-kit/config.json
 
 | 层 | 无可用 MCP | 有可用 MCP |
 |---|---|---|
-| 技能目录 | 只有 `penpot-setup` | 14 个上游技能 + `penpot-setup` + `penpot-polish`（16 个） |
+| 技能目录 | 只有 `penpot-setup` | 上游技能（当前 15 个）+ `penpot-setup` + `penpot-polish`（当前 17 个） |
 | `skill({name})` 加载 | 上游技能返回 unknown；`penpot-setup` 可加载 | 全部可加载 |
 | 会话首步 | 注入一次 durable `<EXTREMELY_IMPORTANT>`：不得执行任何 Penpot 设计操作，必须拒绝并引导配置 | 不注入 |
 | `penpot_kit_status` | `configured/connected=false`，带 `error` 与 `configPath` | `connected=true`，`toolCount>0`，`error=null` |
@@ -234,7 +234,7 @@ node scripts/check-refs.mjs                 # 引用完整性（CI 也跑）
 node --test test/*.test.mjs
 ```
 
-覆盖：配置校验/缺失/权限、frontmatter（14 个真实文件 + 引号/数组/块序列边界）、门禁目录裁剪（16 个技能）、`resourceBase` 与跨技能引用、`penpot_kit_status` 返回、MCP 关闭/打开两种 durable 提醒且只注入一次、bad URL、tools/change 失效、self-heal、`auditDesignTells.js` 的 P0/P1/P2 检查与上限。
+覆盖：配置校验/缺失/权限、frontmatter（全部真实文件 + 引号/数组/块序列边界）、门禁目录裁剪（整份目录，数量由 `skills/` 与 `skills-local/` 推导而非写死）、`resourceBase` 与跨技能引用、`penpot_kit_status` 返回、MCP 关闭/打开两种 durable 提醒且只注入一次、bad URL、tools/change 失效、self-heal、`auditDesignTells.js` 的 P0/P1/P2 检查与上限。
 
 `test/integration.test.mjs` 需要能 import `@deepseek-ai/*`；在普通 checkout 上自动 skip，在 Docker 验证镜像里跑真实嵌套挂载 + 真实 mcp-client：
 

@@ -23,6 +23,21 @@ const SKILL_LOCAL_PREFIXES = ['references/', 'scripts/']
 const FILE_EXTENSION = /\.(?:md|markdown|json|js|mjs|cjs|ts|tsx|css|html|svg|txt|ya?ml)$/
 const TOKEN_PATTERN = /(^|[^\w./-])((?:skills|shared|policies|workflows|prompts|references|scripts)\/[A-Za-z0-9._~%+/-]+)/g
 
+// Template docs describe a reference by pattern rather than pointing at one file:
+// `shared/SKILL-template.md` says the anti-rationalization table lives at
+// `references/NN-anti-rationalization.md`, where `NN` is the two-digit index each
+// skill chooses. A placeholder can never resolve on disk, so it is documentation,
+// not a link — checking it is a permanent false positive. Note this is fixed here
+// rather than in the template: `shared/` is vendored, so any edit there is
+// discarded by the next sync.
+const PLACEHOLDER_SEGMENT = /^(?:N{1,2}|X{1,2})(?:[-_.]|$)/
+
+function isPlaceholderRef(ref) {
+  if (ref.includes('…') || ref.includes('...')) return true
+  if (/[<>{}]/.test(ref)) return true
+  return ref.split('/').some(segment => PLACEHOLDER_SEGMENT.test(segment))
+}
+
 const problems = []
 const checked = []
 
@@ -67,6 +82,8 @@ const allSkillDirs = (() => {
 function checkReference(rawRef, containingFile) {
   const ref = rawRef.replace(/[.,;:)\]]+$/, '').replace(/[#?].*$/, '')
   if (!FILE_EXTENSION.test(ref)) return
+  // Template placeholders describe a pattern, not a file that should exist.
+  if (isPlaceholderRef(ref)) return
   // Repo-development tooling is not vendored by design (content-only kit).
   if (ref.startsWith('scripts/dev/')) return
 

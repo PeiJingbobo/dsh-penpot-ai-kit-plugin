@@ -7,9 +7,15 @@ import { PACKAGE_ROOT } from '../lib/provider.mjs'
 
 const skillsRoot = join(PACKAGE_ROOT, 'skills')
 const skillDirs = readdirSync(skillsRoot, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name)
+const manifest = JSON.parse(readFileSync(join(PACKAGE_ROOT, 'skills.json'), 'utf8'))
+const manifestSkillIds = (manifest.skills ?? []).map(skill => String(skill.path ?? '').split('/')[1])
 
-test('parses all 14 vendored SKILL.md files', () => {
-  assert.equal(skillDirs.length, 14)
+test('parses every vendored SKILL.md file', () => {
+  // Cross-check two independent sources instead of pinning a snapshot count: the
+  // sync workflow vendors whatever upstream ships, so the skill count is a moving
+  // target and hard-coding it failed CI on every upstream release that added one.
+  assert.ok(skillDirs.length > 0, 'skills/ is not empty')
+  assert.deepEqual([...skillDirs].sort(), [...manifestSkillIds].sort(), 'skills/ directories match skills.json')
   for (const dir of skillDirs) {
     const raw = readFileSync(join(skillsRoot, dir, 'SKILL.md'), 'utf8')
     const parsed = parseFrontmatter(raw)
@@ -32,7 +38,12 @@ test('keeps extra frontmatter keys as metadata', () => {
   assert.equal(fields.name, 'penpot-audit-tokens')
   assert.equal(fields.invocation.modelInvocable, true)
   assert.equal(fields.invocation.userInvocable, true)
-  assert.equal(fields.metadata.version, '0.2.1')
+  assert.match(fields.metadata.version, /^\d+\.\d+\.\d+$/)
+  // The manifest and the skill's own frontmatter must not drift apart. Comparing
+  // the two instead of pinning a literal keeps the check meaningful across the
+  // upstream version bumps that `sync-and-release` vendors automatically.
+  const manifestVersion = manifest.skills.find(skill => skill.id === 'penpot-audit-tokens')?.version
+  assert.equal(fields.metadata.version, manifestVersion, 'frontmatter version matches skills.json')
   assert.equal(fields.metadata['mode-default'], 'suggest')
   assert.ok(Array.isArray(fields.metadata.requires))
   assert.ok(fields.metadata.requires.includes('shared/penpot-mcp-tool-reference.md'))

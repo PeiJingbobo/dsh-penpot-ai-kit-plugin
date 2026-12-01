@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { VALID_CONFIG, makeTempDir } from './helpers.mjs'
+import { VALID_CONFIG, catalogSkillDirs, makeTempDir } from './helpers.mjs'
 
 async function loadDsh() {
   try {
@@ -53,7 +53,7 @@ test('nested MCP mount: status, catalog, resourceBase and a read-only call', { s
   assert.ok(status.toolCount >= 3, `toolCount=${status.toolCount}`)
 
   const skills = await ctx.skills.list()
-  assert.equal(skills.length, 16)
+  assert.deepEqual(skills.map(skill => skill.name).sort(), catalogSkillDirs())
   assert.ok(skills.some(skill => skill.name === 'penpot-router'))
 
   const audit = await ctx.skills.get('penpot-audit-tokens')

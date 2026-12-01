@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync, writeFileSync, chmodSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DEFAULT_SKILLS_DIR, DEFAULT_LOCAL_SKILLS_DIR } from '../lib/provider.mjs'
 
 /** Temp dir helper; call `t.after(() => cleanup())` in the test. */
 export function makeTempDir() {
@@ -18,6 +19,27 @@ export function makeTempDir() {
       rmSync(dir, { recursive: true, force: true })
     },
   }
+}
+
+/**
+ * Skill directories that carry a parseable SKILL.md, across both roots.
+ *
+ * The vendored snapshot is a moving target by design: `sync-and-release` vendors
+ * whatever upstream ships and upstream adds skills between releases (0.5.1 → 0.7.0
+ * went 14 → 15). Catalog size is therefore a fact about the current tree, not a
+ * constant. Deriving it keeps these tests asserting the invariant that actually
+ * matters — the provider exposes exactly what is on disk, dropping or duplicating
+ * nothing — instead of failing the build every time upstream ships a new skill.
+ */
+export function catalogSkillDirs() {
+  const dirs = []
+  for (const root of [DEFAULT_SKILLS_DIR, DEFAULT_LOCAL_SKILLS_DIR]) {
+    if (!existsSync(root)) continue
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (entry.isDirectory() && existsSync(join(root, entry.name, 'SKILL.md'))) dirs.push(entry.name)
+    }
+  }
+  return dirs.sort()
 }
 
 export const VALID_CONFIG = {

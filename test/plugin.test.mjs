@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { apply, STATUS_TOOL_NAME, GATE_SOURCE_KIND, WORKFLOW_SOURCE_KIND, gateFor } from '../index.js'
-import { VALID_CONFIG, callTool, createFakeContext, makeTempDir, mcpTool } from './helpers.mjs'
+import { VALID_CONFIG, callTool, catalogSkillDirs, createFakeContext, makeTempDir, mcpTool } from './helpers.mjs'
 
 function withTempConfig(t, config) {
   const temp = makeTempDir()
@@ -50,14 +50,14 @@ test('missing config: gate closed, only penpot-setup, status explains the path',
   assert.equal(again.messages.length, 0)
 })
 
-test('configured + existing tools: gate open, all 16 skills, workflow reminder', async (t) => {
+test('configured + existing tools: gate open, whole catalog, workflow reminder', async (t) => {
   const temp = withTempConfig(t, VALID_CONFIG)
   const harness = createFakeContext({ toolSchemas: [mcpTool('execute_code'), mcpTool('export_shape')] })
   await apply(harness.ctx, { configPath: temp.configPath })
   assert.equal(gateFor(harness.ctx).state, 'reused')
 
   const list = await harness.state.provider.list()
-  assert.equal(list.length, 16)
+  assert.deepEqual(list.map(skill => skill.name).sort(), catalogSkillDirs(), 'open gate exposes every skill on disk')
   assert.ok(list.some(skill => skill.name === 'penpot-audit-tokens'))
   assert.ok(list.some(skill => skill.name === 'penpot-polish'))
 
@@ -133,7 +133,11 @@ test('tools/change re-evaluates the gate and invalidates the catalog', async (t)
   await harness.emit('tools/change')
 
   assert.ok(harness.state.invalidations > before)
-  assert.equal((await harness.state.provider.list()).length, 16)
+  assert.deepEqual(
+    (await harness.state.provider.list()).map(skill => skill.name).sort(),
+    catalogSkillDirs(),
+    'tools/change re-opens the gate onto the whole catalog',
+  )
 })
 
 test('apply fails loudly only when the required host services are absent', async () => {
