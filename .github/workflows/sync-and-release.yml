@@ -63,6 +63,15 @@ jobs:
           echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
           echo "upstream_commit=$(node -p "JSON.parse(require('fs').readFileSync('UPSTREAM.json','utf8')).commit || 'unknown'")" >> "$GITHUB_OUTPUT"
 
+      - name: Test
+        run: node --test test/*.test.mjs
+
+      - name: Check vendored references
+        run: node scripts/check-refs.mjs
+
+      # Verify before publishing: committing first meant a sync that broke the
+      # suite or the reference graph landed on main anyway, leaving the branch
+      # red and blocking the release step until a human fixed the tests.
       - name: Commit synced snapshot
         run: |
           if [[ -n "$(git status --porcelain)" ]]; then
@@ -72,12 +81,6 @@ jobs:
           else
             echo "No upstream drift; tree already current."
           fi
-
-      - name: Test
-        run: node --test test/*.test.mjs
-
-      - name: Check vendored references
-        run: node scripts/check-refs.mjs
 
       - name: Package tarball
         run: |
