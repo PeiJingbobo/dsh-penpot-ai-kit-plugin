@@ -58,6 +58,29 @@ export function mcpTool(name = 'execute_code', serverName = 'penpot') {
 }
 
 /**
+ * Minimal stand-in for a Cordis Fiber returned by ctx.plugin(): awaitable
+ * (thenable) and disposable. `failure` rejects activation; `onDispose` models
+ * tool unregistration.
+ */
+export function createTestFiber({ onDispose, failure } = {}) {
+  const ready = failure === undefined ? Promise.resolve() : Promise.reject(failure)
+  let disposeCount = 0
+  const fiber = {
+    async dispose() {
+      disposeCount += 1
+      await onDispose?.()
+    },
+    then(onFulfilled, onRejected) {
+      return ready.then(() => undefined).then(onFulfilled, onRejected)
+    },
+  }
+  return {
+    fiber,
+    get disposeCount() { return disposeCount },
+  }
+}
+
+/**
  * Minimal fake cordis context exposing exactly the surfaces this bundle uses:
  * skills.registerProvider, tools.register/schemas/get, on(), effect(), plugin().
  */

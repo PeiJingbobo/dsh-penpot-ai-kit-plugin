@@ -135,7 +135,7 @@ $EDITOR ~/.dsh/penpot-ai-kit/config.json
 chmod 600 ~/.dsh/penpot-ai-kit/config.json
 ```
 
-启动顺序：读配置 → 若 `ctx.tools` 已有 `mcp__<serverName>__*` 则复用 → 否则动态挂载 `dsh-mcp-client`（最多等 `connectTimeoutMs`，默认 10s）→ 注册 provider / `penpot_kit_status` / durable 提醒。任何一步失败都只关小门，不阻断宿主。
+启动顺序：读配置 → 若 `ctx.tools` 已有 `mcp__<serverName>__*` 则复用 → 否则动态挂载 `dsh-mcp-client`（最多等 `connectTimeoutMs`，默认 10s）→ 注册 provider / `penpot_kit_status` / `penpot_kit_reconnect` / durable 提醒。任何一步失败都只关小门，不阻断宿主。
 
 ## 门禁行为
 
@@ -145,6 +145,7 @@ chmod 600 ~/.dsh/penpot-ai-kit/config.json
 | `skill({name})` 加载 | 上游技能返回 unknown；`penpot-setup` 可加载 | 全部可加载 |
 | 会话首步 | 注入一次 durable `<EXTREMELY_IMPORTANT>`：不得执行任何 Penpot 设计操作，必须拒绝并引导配置 | 不注入 |
 | `penpot_kit_status` | `configured/connected=false`，带 `error` 与 `configPath` | `connected=true`，`toolCount>0`，`error=null` |
+| `penpot_kit_reconnect` | 重新读配置并尝试挂载；失败返回 `connected=false` 与明确 `error` | 先 dispose 旧子 mcp-client，再挂载新实例；保持 `connected=true` |
 | MCP 工具调用 | 模型看不到 Penpot 工具（也不应调用） | `mcp__penpot__*` 正常 |
 
 `penpot_kit_status` 的 canonical 输出（也是模型看到的 JSON）：
@@ -160,7 +161,15 @@ chmod 600 ~/.dsh/penpot-ai-kit/config.json
 }
 ```
 
-`penpot-setup` 会调用 status、给出要写的文件路径、可粘贴的 JSON、`chmod 600`、重启与验证步骤。配置在宿主启动后才创建时，调用一次 status 会自动重新读取并尝试挂载（self-heal）。
+### 连接丢失后的恢复（无需重启 DSH）
+
+内嵌的 `dsh-mcp-client` 在断线重连预算耗尽后会撤下全部 `mcp__penpot__*` 工具并停止重连（默认约 2.5 分钟）。此时即使 Penpot 服务已恢复，`connected` 也会一直是 `false`。插件对此提供：
+
+- status 状态机区分“初始连接失败（`failed` / `timeout`）”与“曾连接后丢失（`lost`）”。`lost` 的 `error` 会说明连接曾建立后丢失，并提示调用 `penpot_kit_reconnect`，不再误导用户去查 URL/服务器。
+- `penpot_kit_reconnect`：串行、安全地 dispose 当前插件托管的子 mcp-client fiber（注销旧工具、释放 `serverName`），重新读取配置并挂载新实例。并发调用会合并为一次重连；服务仍不可达时在 `connectTimeoutMs` 内返回明确失败，不抛异常、不重复挂载。若旧实例无法释放（例如 `serverName` 仍被占用），会返回需要重启宿主的明确提示。
+- 只能重连插件自己挂载的 client；若工具来自宿主里其他静态 mcp-client（`reused`），插件无法 dispose 它，状态会明确提示需要重启 DSH。
+
+`penpot-setup` 会调用 status、给出要写的文件路径、可粘贴的 JSON、`chmod 600`、重连与验证步骤。配置在宿主启动后才创建时，调用一次 status 会自动重新读取并尝试挂载（self-heal）；曾经连上后工具消失时，显式调用 `penpot_kit_reconnect` 即可恢复，无需重启 DSH。
 
 ## 工作流门禁：不让 agent 直接开画
 
@@ -169,7 +178,7 @@ MCP 可用时，插件会在会话首步注入一条 durable 规则（`penpot-ai
 1. 任何 Penpot 设计任务先 `skill({name:"penpot-router"})`，再加载路由到的技能；
 2. 不允许直接 `execute_code` 一次性生成或重做整个屏幕；按 section 构建，每段 `export_shape` 并真正看图；
 3. 声明完成前加载 `penpot-polish`，跑 `auditDesignTells.js`，P0 未清零不得交付；
-4. 如果目录里还没有 `penpot-*` 技能，先 `penpot_kit_status` 并让用户重启 DSH，不要盲画。
+4. 如果目录里还没有 `penpot-*` 技能，先 `penpot_kit_status`；配置已在时调用 `penpot_kit_reconnect` 刷新 MCP 工具，只有重连失败才让用户重启 DSH，不要盲画。
 
 ### 这条规则来自一次真实会话
 
@@ -234,7 +243,7 @@ node scripts/check-refs.mjs                 # 引用完整性（CI 也跑）
 node --test test/*.test.mjs
 ```
 
-覆盖：配置校验/缺失/权限、frontmatter（全部真实文件 + 引号/数组/块序列边界）、门禁目录裁剪（整份目录，数量由 `skills/` 与 `skills-local/` 推导而非写死）、`resourceBase` 与跨技能引用、`penpot_kit_status` 返回、MCP 关闭/打开两种 durable 提醒且只注入一次、bad URL、tools/change 失效、self-heal、`auditDesignTells.js` 的 P0/P1/P2 检查与上限。
+覆盖：配置校验/缺失/权限、frontmatter（全部真实文件 + 引号/数组/块序列边界）、门禁目录裁剪（整份目录，数量由 `skills/` 与 `skills-local/` 推导而非写死）、`resourceBase` 与跨技能引用、`penpot_kit_status` 返回、MCP 关闭/打开两种 durable 提醒且只注入一次、bad URL、tools/change 失效、self-heal、曾连接后工具丢失的 `lost` 状态与 `penpot_kit_reconnect`（dispose 后只重挂一次、失败不抛、并发合并、catalog 恢复）、`auditDesignTells.js` 的 P0/P1/P2 检查与上限。
 
 `test/integration.test.mjs` 需要能 import `@deepseek-ai/*`；在普通 checkout 上自动 skip，在 Docker 验证镜像里跑真实嵌套挂载 + 真实 mcp-client：
 
@@ -249,7 +258,7 @@ docker run --rm \
 ## 目录结构
 
 ```
-index.js                      bundle 入口：apply / provider / status / reminder
+index.js                      bundle 入口：apply / provider / status / reconnect / reminder
 lib/config.mjs                配置路径、加载、严格校验
 lib/frontmatter.mjs           SKILL.md frontmatter 子集解析
 lib/gate.mjs                  MCP 探测、嵌套挂载、状态机

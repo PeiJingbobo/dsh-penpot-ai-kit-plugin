@@ -96,3 +96,55 @@ test('bad URL against the real mcp-client: status errors, catalog gated', { skip
     temp.cleanup()
   }
 })
+
+test('reconnect: disposes the real child client and remounts without a Host restart', { skip }, async (t) => {
+  const { startFakePenpot } = await import('./fixtures/fake-penpot.mjs')
+  const pluginModule = await import(process.env.PENPOT_AI_KIT_ENTRY ?? '../index.js')
+  const { STATUS_TOOL_NAME, RECONNECT_TOOL_NAME } = pluginModule
+  let server = await startFakePenpot(0)
+  const port = Number(new URL(server.url).port)
+  const temp = makeTempDir()
+  temp.write({ ...VALID_CONFIG, mcp: { ...VALID_CONFIG.mcp, url: server.url } }, { mode: 0o600 })
+
+  const ctx = new dsh.Context()
+  t.after(async () => {
+    try { await ctx.fiber.dispose() } catch { /* already disposed */ }
+    await server.close()
+    temp.cleanup()
+  })
+  await ctx.plugin(dsh.SystemPrompt)
+  await ctx.plugin(dsh.ToolRuntime)
+  await ctx.plugin(dsh.SkillRegistry)
+  await ctx.plugin(pluginModule, { configPath: temp.configPath, connectTimeoutMs: 5000 })
+
+  const status = await ctx.tools.get(STATUS_TOOL_NAME).execute({}, { signal: new AbortController().signal })
+  assert.equal(status.connected, true)
+  assert.ok(status.toolCount >= 3, `toolCount=${status.toolCount}`)
+
+  // Simulate a MCP server restart on the same endpoint: the old client's
+  // connection is gone, then an explicit reconnect must install a new client.
+  await server.close()
+  server = await startFakePenpot(port)
+  // Give the local HTTP connection pool a beat to drop sockets from the old listener.
+  await new Promise(resolve => setTimeout(resolve, 100))
+
+  const reconnectDefinition = ctx.tools.get(RECONNECT_TOOL_NAME)
+  assert.ok(reconnectDefinition, 'penpot_kit_reconnect is registered')
+  const reconnect = await reconnectDefinition.execute({}, { signal: new AbortController().signal })
+  assert.equal(reconnect.configured, true)
+  assert.equal(reconnect.connected, true, `error=${reconnect.error}`)
+  assert.ok(reconnect.toolCount >= 3, `toolCount=${reconnect.toolCount}`)
+  assert.equal(reconnect.error, null)
+
+  // The replaced generation still serves calls without duplicate tools.
+  const call = await ctx.tools.execute({
+    callId: 'integration-reconnect-read-only',
+    name: 'mcp__penpot__execute_code',
+    arguments: { code: 'return 1' },
+    signal: new AbortController().signal,
+  })
+  assert.equal(call.isError, false)
+  assert.match(String(call.content?.[0]?.text ?? ''), /executed:/)
+  const names = ctx.tools.schemas().map(schema => schema.name).filter(name => name.startsWith('mcp__penpot__'))
+  assert.equal(new Set(names).size, names.length, 'no duplicate tool registrations')
+})

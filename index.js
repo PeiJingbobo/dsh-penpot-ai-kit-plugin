@@ -12,8 +12,10 @@
  * 2. A durable first-step reminder that forbids Penpot design work while the
  *    gate is closed, and routes the user to the config file.
  *
- * 3. `penpot_kit_status`, a native tool reporting
+ * 3. `penpot_kit_status` and `penpot_kit_reconnect`, native tools reporting
  *    `{configured, connected, serverName, toolCount, error, configPath}`.
+ *    `penpot_kit_reconnect` disposes and remounts the plugin-managed MCP client
+ *    so a connection that gave up reconnecting recovers without a host restart.
  *
  * 4. The MCP connection itself: if the host already exposes
  *    `mcp__<serverName>__*` tools, the gate reuses them; otherwise it mounts
@@ -33,6 +35,7 @@ export const name = 'dsh-penpot-ai-kit-plugin'
 export const inject = ['skills', 'tools']
 
 export const STATUS_TOOL_NAME = 'penpot_kit_status'
+export const RECONNECT_TOOL_NAME = 'penpot_kit_reconnect'
 
 /** Per-context gate handle for tests and inspection (never returned from apply). */
 const gates = new WeakMap()
@@ -77,6 +80,24 @@ function resolvePluginConfig(config = {}) {
   }
 }
 
+const STATUS_OUTPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    configured: { type: 'boolean' },
+    connected: { type: 'boolean' },
+    serverName: { type: 'string' },
+    toolCount: { type: 'integer' },
+    error: { oneOf: [{ type: 'string' }, { type: 'null' }] },
+    configPath: { type: 'string' },
+  },
+  required: ['configured', 'connected', 'serverName', 'toolCount', 'error', 'configPath'],
+  additionalProperties: false,
+}
+
+function renderStatus(_args, value) {
+  return [{ type: 'text', text: JSON.stringify(value, null, 2) }]
+}
+
 /** The model-facing status tool; kept dependency-free (raw JSON Schema). */
 export function registerStatusTool(ctx, gate) {
   const statusTool = {
@@ -84,23 +105,13 @@ export function registerStatusTool(ctx, gate) {
     description:
       'Report whether the Penpot MCP connection for the dsh-penpot-ai-kit-plugin plugin is configured and usable. '
       + 'Returns the config file path, the expected server name, the live mcp__<serverName>__* tool count, '
-      + 'and the last error. Call this before any Penpot work and whenever the user asks to set up Penpot.',
+      + 'and the last error. Call this before any Penpot work and whenever the user asks to set up Penpot. '
+      + 'If it reports configured=true and connected=false after a connection that worked earlier, call '
+      + 'penpot_kit_reconnect instead of restarting DSH.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: {
-      schema: {
-        type: 'object',
-        properties: {
-          configured: { type: 'boolean' },
-          connected: { type: 'boolean' },
-          serverName: { type: 'string' },
-          toolCount: { type: 'integer' },
-          error: { oneOf: [{ type: 'string' }, { type: 'null' }] },
-          configPath: { type: 'string' },
-        },
-        required: ['configured', 'connected', 'serverName', 'toolCount', 'error', 'configPath'],
-        additionalProperties: false,
-      },
-      render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }],
+      schema: STATUS_OUTPUT_SCHEMA,
+      render: renderStatus,
     },
     async execute() {
       // Self-heal the common setup flow: config created after the host started.
@@ -117,6 +128,38 @@ export function registerStatusTool(ctx, gate) {
     },
   }
   return ctx.tools.register(statusTool)
+}
+
+/**
+ * Force a fresh Penpot MCP client without restarting DSH.
+ *
+ * Safe to call repeatedly and concurrently: calls coalesce into one reconnect,
+ * the old plugin-managed child fiber is disposed before the replacement is
+ * mounted, and every failure is returned as a status object (never thrown).
+ */
+export function registerReconnectTool(ctx, gate) {
+  const reconnectTool = {
+    name: RECONNECT_TOOL_NAME,
+    description:
+      'Reconnect / refresh the Penpot MCP tools for the dsh-penpot-ai-kit-plugin plugin without restarting DSH. '
+      + 'Disposes the plugin-managed Penpot MCP client (if any), re-reads the config file, and mounts a fresh client. '
+      + 'Call this when penpot_kit_status reports configured=true and connected=false — especially after tools '
+      + 'were lost when a dropped connection exhausted automatic reconnect attempts — or right after editing the '
+      + 'MCP config file. Returns the same status object as penpot_kit_status; if the server is still unreachable, '
+      + 'connected stays false and error explains why.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: {
+      schema: STATUS_OUTPUT_SCHEMA,
+      render: renderStatus,
+    },
+    async execute() {
+      return gate.reconnect()
+    },
+    presentCall() {
+      return { card: 'generic', title: 'Reconnect Penpot MCP', kind: 'read' }
+    },
+  }
+  return ctx.tools.register(reconnectTool)
 }
 
 /**
@@ -159,6 +202,7 @@ export async function apply(ctx, config = {}) {
   })
 
   registerStatusTool(ctx, gate)
+  registerReconnectTool(ctx, gate)
   registerGateReminder(ctx, gate)
   registerWorkflowReminder(ctx, gate)
 

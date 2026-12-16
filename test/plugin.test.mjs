@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apply, STATUS_TOOL_NAME, GATE_SOURCE_KIND, WORKFLOW_SOURCE_KIND, gateFor } from '../index.js'
-import { VALID_CONFIG, callTool, catalogSkillDirs, createFakeContext, makeTempDir, mcpTool } from './helpers.mjs'
+import { apply, STATUS_TOOL_NAME, RECONNECT_TOOL_NAME, GATE_SOURCE_KIND, WORKFLOW_SOURCE_KIND, gateFor } from '../index.js'
+import { VALID_CONFIG, callTool, catalogSkillDirs, createFakeContext, createTestFiber, makeTempDir, mcpTool } from './helpers.mjs'
 
 function withTempConfig(t, config) {
   const temp = makeTempDir()
@@ -143,4 +143,40 @@ test('tools/change re-evaluates the gate and invalidates the catalog', async (t)
 test('apply fails loudly only when the required host services are absent', async () => {
   await assert.rejects(() => apply({ tools: { register() {} } }), /skills/)
   await assert.rejects(() => apply({ skills: { registerProvider() {} } }), /tools/)
+})
+
+test('penpot_kit_reconnect restores tools and the catalog after a lost connection', async (t) => {
+  const temp = withTempConfig(t, VALID_CONFIG)
+  const harness = createFakeContext()
+  const children = []
+  harness.ctx.plugin = () => {
+    harness.state.pluginCalls += 1
+    harness.setTools([mcpTool('execute_code')])
+    const child = createTestFiber({ onDispose: () => harness.setTools([]) })
+    children.push(child)
+    return child.fiber
+  }
+  await apply(harness.ctx, { configPath: temp.configPath, importMcp: async () => ({ name: 'fake' }) })
+  assert.equal(gateFor(harness.ctx).state, 'mounted')
+
+  harness.setTools([])
+  await harness.emit('tools/change')
+  assert.equal(gateFor(harness.ctx).state, 'lost')
+  const gated = await harness.state.provider.list()
+  assert.deepEqual(gated.map(skill => skill.name), ['penpot-setup'])
+  const lostStatus = await callTool(harness, STATUS_TOOL_NAME)
+  assert.match(lostStatus.error, /penpot_kit_reconnect/)
+
+  const reconnected = await callTool(harness, RECONNECT_TOOL_NAME)
+  assert.equal(reconnected.connected, true)
+  assert.equal(reconnected.toolCount, 1)
+  assert.equal(reconnected.error, null)
+  assert.equal(harness.state.pluginCalls, 2)
+  assert.equal(children.length, 2)
+  assert.equal(children[0].disposeCount, 1)
+  assert.equal(gateFor(harness.ctx).state, 'mounted')
+  assert.deepEqual(
+    (await harness.state.provider.list()).map(skill => skill.name).sort(),
+    catalogSkillDirs(),
+  )
 })
