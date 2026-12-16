@@ -243,7 +243,7 @@ node scripts/check-refs.mjs                 # 引用完整性（CI 也跑）
 node --test test/*.test.mjs
 ```
 
-覆盖：配置校验/缺失/权限、frontmatter（全部真实文件 + 引号/数组/块序列边界）、门禁目录裁剪（整份目录，数量由 `skills/` 与 `skills-local/` 推导而非写死）、`resourceBase` 与跨技能引用、`penpot_kit_status` 返回、MCP 关闭/打开两种 durable 提醒且只注入一次、bad URL、tools/change 失效、self-heal、曾连接后工具丢失的 `lost` 状态与 `penpot_kit_reconnect`（dispose 后只重挂一次、失败不抛、并发合并、catalog 恢复）、`auditDesignTells.js` 的 P0/P1/P2 检查与上限。
+覆盖：配置校验/缺失/权限、frontmatter（全部真实文件 + 引号/数组/块序列边界）、门禁目录裁剪（整份目录，数量由 `skills/` 与 `skills-local/` 推导而非写死）、`resourceBase` 与跨技能引用、`penpot_kit_status` 返回、DSH 0.3 `getAll()` 工具计数兼容、MCP 关闭/打开两种 durable 提醒且只注入一次、bad URL、tools/change 失效、self-heal、曾连接后工具丢失的 `lost` 状态与 `penpot_kit_reconnect`（dispose 后只重挂一次、失败不抛、并发合并、catalog 恢复）、`auditDesignTells.js` 的 P0/P1/P2 检查与上限。
 
 `test/integration.test.mjs` 需要能 import `@deepseek-ai/*`；在普通 checkout 上自动 skip，在 Docker 验证镜像里跑真实嵌套挂载 + 真实 mcp-client：
 
@@ -278,6 +278,7 @@ cordis.patch.yml             dsh.bundle patch
 ## 已知边界
 
 - `connected` 的判定是“工具注册表里有 `mcp__<serverName>__*`”。服务连上但一个工具都不暴露时，按不可用处理（`error` 会说明）。
+- 工具计数同时兼容 DSH 0.3 的 `ctx.tools.getAll()` 与旧版 `ctx.tools.schemas()`；缺失 `schemas()` 不会再被误判为“0 个工具”。
 - `stdio` transport 支持配置，但默认验收路径是 `streamable-http`；远程 URL 的 token 建议放在 URL 或 `headers` 里，文件权限 0600。
 - `penpot-setup` 不会替用户写配置；它输出路径/样例/验证方法，写入由用户完成（避免把 token 写进项目或会话）。
 - 上游 `templates/ docs/ evals/` 未 vendored（技能正文不引用它们；`check-refs` 会持续守住这一点）。

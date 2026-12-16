@@ -112,6 +112,24 @@ test('invalid config is surfaced through status', async (t) => {
   assert.match(status.error, /valid URL/)
 })
 
+test('counts tools through the DSH 0.3 getAll() registry API (no schemas method)', async (t) => {
+  const temp = withTempConfig(t)
+  const harness = createFakeContext()
+  const definitions = [mcpTool('execute_code'), mcpTool('export_shape'), { name: 'unrelated' }]
+  harness.ctx.tools = {
+    register() { return () => {} },
+    get(name) { return definitions.find(definition => definition.name === name) },
+    getAll() { return definitions },
+  }
+  const gate = createMcpGate(harness.ctx, { configPath: temp.configPath })
+  const status = await gate.start()
+  assert.equal(status.configured, true)
+  assert.equal(status.connected, true)
+  assert.equal(status.toolCount, 2)
+  assert.equal(status.error, null)
+  assert.equal(gate.state, 'reused')
+})
+
 test('a mounted connection that loses all tools becomes lost, not mounted', async (t) => {
   const temp = withTempConfig(t)
   const harness = createFakeContext()
